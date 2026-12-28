@@ -1,6 +1,6 @@
 # Fingerprints
 
-[Русская инструкция](README.ru.md)
+[Russian instructions](README.ru.md)
 
 A plugin for [Serpantinum](https://github.com/ilyamiro/serpantinum) that adds a
 **Fingerprints** settings tab (under **Settings → Plugins → Fingerprints**),
