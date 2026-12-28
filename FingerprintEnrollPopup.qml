@@ -83,7 +83,7 @@ GuideModal {
         tab.currentStage = 0;
         tab.currentPercent = 0;
         tab.enrollStatus = "ready";
-        tab.enrollMessage = t("guide.fingerprint.enroll.place_finger", "Place your finger on the sensor");
+        tab.enrollMessage = t("guide.fingerprint.enroll.choose_finger", "Choose a finger");
         iconScale = 1.0;
         open();
     }

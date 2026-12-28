@@ -14,7 +14,16 @@ SettingsTab {
 
     readonly property bool canExec: {
         let p = fingerprintTabRoot.plugin;
-        return !!(p && p.permissions && p.permissions.granted && p.permissions.granted.indexOf("exec") !== -1);
+        if (!p || !p.permissions) return false;
+        if (p.permissions.has) return p.permissions.has("exec");
+        return !!(p.permissions.granted && p.permissions.granted.indexOf("exec") !== -1);
+    }
+
+    readonly property bool canShellSettings: {
+        let p = fingerprintTabRoot.plugin;
+        if (!p || !p.permissions || !p.shellSettings) return false;
+        if (p.permissions.has) return p.permissions.has("shell-settings");
+        return !!(p.permissions.granted && p.permissions.granted.indexOf("shell-settings") !== -1);
     }
 
     readonly property var defaultLockscreenSettings: ({
@@ -36,6 +45,7 @@ SettingsTab {
 
     property bool currentFingerprintEnabled: true
     property bool probeDone: false
+    property bool probeBusy: false
     property bool fprintdInstalled: true
     property string packageManager: ""
     property bool installSupported: false
@@ -55,24 +65,6 @@ SettingsTab {
         if (code === "unsupported") return fingerprintTabRoot.tr("install.unsupported", "Install the fprintd package with your package manager to use the fingerprint reader.");
         if (code === "cancelled") return fingerprintTabRoot.tr("install.cancelled", "Installation was cancelled or authentication failed.");
         return fingerprintTabRoot.tr("install.failed", "Installation failed. See the terminal for details.");
-    }
-    readonly property string sensorStatusText: {
-        if (!fingerprintTabRoot.canExec) return fingerprintTabRoot.tr("header.permission_required", "Permission required");
-        if (installBusy) return fingerprintTabRoot.tr("install.installing_short", "Installing...");
-        if (!probeDone) return fingerprintTabRoot.tr("header.checking_short", "Checking...");
-        if (!fprintdInstalled) return fingerprintTabRoot.tr("header.not_installed", "fprintd not installed");
-        if (hardwareAvailable) return fingerprintTabRoot.tr("guide.fingerprint.header.ready", "Sensor ready");
-        if (sensorError !== "") return fingerprintTabRoot.tr("header.error", "Sensor error");
-        return fingerprintTabRoot.tr("guide.fingerprint.header.not_found", "No sensor detected");
-    }
-    readonly property color sensorStatusColor: {
-        if (!fingerprintTabRoot.canExec) return ThemeBackend.overlay1;
-        if (installBusy) return ThemeBackend.yellow;
-        if (!probeDone) return ThemeBackend.overlay1;
-        if (!fprintdInstalled) return ThemeBackend.red;
-        if (hardwareAvailable) return ThemeBackend.green;
-        if (sensorError !== "") return ThemeBackend.red;
-        return ThemeBackend.overlay1;
     }
     readonly property string sensorDescription: {
         if (!fingerprintTabRoot.canExec) return fingerprintTabRoot.tr("header.permission_required_desc", "Allow the exec permission to check the fingerprint reader and manage fingerprints.");
@@ -147,17 +139,17 @@ SettingsTab {
     }
 
     function updateLockscreenSetting(key, value) {
-        if (fingerprintTabRoot.plugin && fingerprintTabRoot.plugin.shellSettings) {
-            let current = Object.assign({}, fingerprintTabRoot.defaultLockscreenSettings, fingerprintTabRoot.readLockscreenSettings());
-            current[key] = value;
-            fingerprintTabRoot.plugin.shellSettings.set("lockscreen", current);
-        }
+        if (!fingerprintTabRoot.canShellSettings) return;
+        let current = Object.assign({}, fingerprintTabRoot.defaultLockscreenSettings, fingerprintTabRoot.readLockscreenSettings());
+        current[key] = value;
+        fingerprintTabRoot.plugin.shellSettings.set("lockscreen", current);
         if (key === "fingerprintEnabled") fingerprintTabRoot.syncSettings();
     }
 
     function refreshHardware() {
         if (!fingerprintTabRoot.canExec || !fingerprintTabRoot.plugin || !fingerprintTabRoot.plugin.exec) {
             probeDone = true;
+            probeBusy = false;
             hardwareAvailable = false;
             deviceName = "";
             enrolledFingers = [];
@@ -169,8 +161,10 @@ SettingsTab {
         probeSeq = probeSeq + 1;
         let seq = probeSeq;
         probeDone = false;
+        probeBusy = true;
         let started = fingerprintTabRoot.plugin.exec(["python3", fingerprintTabRoot.managerScript, "status"], function(code, out, err) {
             if (seq !== fingerprintTabRoot.probeSeq) return;
+            fingerprintTabRoot.probeBusy = false;
             let parsed = false;
             try {
                 let data = JSON.parse(String(out || "").trim());
@@ -201,6 +195,7 @@ SettingsTab {
         });
         if (!started) {
             probeDone = true;
+            probeBusy = false;
             hardwareAvailable = false;
         }
     }
@@ -265,8 +260,8 @@ SettingsTab {
         if (!fingerprintTabRoot.canExec) return;
         currentStage = 0;
         currentPercent = 0;
-        enrollStatus = "ready";
-        enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.place_finger", "Place your finger on the sensor");
+        enrollStatus = "starting";
+        enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.starting", "Starting scanner...");
         isEnrolling = true;
         enrollProcess.command = ["python3", fingerprintTabRoot.managerScript, "enroll", selectedFingerName];
         enrollProcess.running = true;
@@ -301,7 +296,11 @@ SettingsTab {
             if (!ok || code !== 0) {
                 if (message === "" && err) message = String(err).trim();
                 let fallback = fingerprintTabRoot.tr("guide.fingerprint.enrolled.delete_failed_unknown", "Unknown error");
-                fingerprintTabRoot.deleteError = message !== "" ? message : fallback;
+                if (/PermissionDenied|Not Authorized/i.test(message)) {
+                    fingerprintTabRoot.deleteError = fingerprintTabRoot.tr("guide.fingerprint.enroll.permission_denied", "Authentication was cancelled or permission was denied");
+                } else {
+                    fingerprintTabRoot.deleteError = message !== "" ? message : fallback;
+                }
             } else {
                 fingerprintTabRoot.deleteError = "";
             }
@@ -340,7 +339,12 @@ SettingsTab {
                 if (!line) return;
                 try {
                     let msg = JSON.parse(line);
-                    if (msg.type === "started" || msg.type === "ready") {
+                    if (msg.type === "started") {
+                        fingerprintTabRoot.currentStage = 0;
+                        fingerprintTabRoot.currentPercent = 0;
+                        fingerprintTabRoot.enrollStatus = "starting";
+                        fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.starting", "Starting scanner...");
+                    } else if (msg.type === "ready") {
                         fingerprintTabRoot.currentStage = 0;
                         fingerprintTabRoot.currentPercent = 0;
                         fingerprintTabRoot.enrollStatus = "ready";
@@ -359,6 +363,8 @@ SettingsTab {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.not_centered", "Center your finger on the sensor");
                         } else if (msg.status === "remove_retry") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.remove_retry", "Remove your finger and place it again");
+                        } else if (msg.status === "too_fast") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.too_fast", "Too fast. Try again slower");
                         } else if (msg.message) {
                             fingerprintTabRoot.enrollMessage = msg.message;
                         }
@@ -371,12 +377,29 @@ SettingsTab {
                         autoCloseTimer.restart();
                     } else if (msg.type === "failed") {
                         fingerprintTabRoot.enrollStatus = "failed";
-                        if (msg.status === "permission_denied") {
+                        let status = String(msg.status || "failed");
+                        let fallback = fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
+                        if (status === "permission_denied") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.permission_denied", "Authentication was cancelled or permission was denied");
-                        } else if (msg.status === "no_device") {
+                        } else if (status === "no_device") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.header.not_found_desc", "Biometric fingerprint reader was not found on this system");
+                        } else if (status === "duplicate") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.duplicate", "This fingerprint is already enrolled");
+                        } else if (status === "data_full") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.data_full", "Fingerprint storage is full");
+                        } else if (status === "disconnected") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.disconnected", "Fingerprint reader was disconnected");
+                        } else if (status === "unknown_error") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.unknown_error", "Enrollment failed due to an unknown error");
+                        } else if (status === "impossible" || status === "start_failed") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.start_failed", "Could not start enrollment: {error}").replace("{error}", msg.message || fallback);
+                        } else if (status === "exception" || status === "unknown_result") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.failed_detail", "Could not enroll fingerprint: {error}").replace("{error}", msg.message || fallback);
                         } else {
-                            fingerprintTabRoot.enrollMessage = msg.message || fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
+                            fingerprintTabRoot.enrollMessage = fallback;
+                        }
+                        if (fingerprintTabRoot.plugin && fingerprintTabRoot.plugin.log) {
+                            fingerprintTabRoot.plugin.log.warn("enroll failed [" + status + "]: " + String(msg.message || ""));
                         }
                     } else if (msg.type === "finished") {
                         if (msg.success) {
@@ -392,7 +415,7 @@ SettingsTab {
         onExited: (exitCode) => {
             let wasEnrolling = fingerprintTabRoot.isEnrolling;
             fingerprintTabRoot.isEnrolling = false;
-            if (wasEnrolling && fingerprintTabRoot.enrollStatus === "ready") {
+            if (wasEnrolling && (fingerprintTabRoot.enrollStatus === "ready" || fingerprintTabRoot.enrollStatus === "starting")) {
                 fingerprintTabRoot.enrollStatus = "failed";
                 fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
             }
@@ -422,12 +445,18 @@ SettingsTab {
     }
 
     // Auto-refresh timer so fingerprints update automatically while the tab is on screen.
+    // Also retries the sensor probe when the last status/list call failed.
     Timer {
         interval: 5000
         repeat: true
-        running: fingerprintTabRoot.active && fingerprintTabRoot.canExec && fingerprintTabRoot.hardwareAvailable && !fingerprintTabRoot.isEnrolling
+        running: fingerprintTabRoot.active && fingerprintTabRoot.canExec && !fingerprintTabRoot.isEnrolling
+            && (fingerprintTabRoot.hardwareAvailable || fingerprintTabRoot.sensorError !== "")
         onTriggered: {
-            if (!fingerprintTabRoot.listBusy) fingerprintTabRoot.refreshList();
+            if (fingerprintTabRoot.sensorError !== "") {
+                if (!fingerprintTabRoot.probeBusy) fingerprintTabRoot.refreshHardware();
+            } else if (!fingerprintTabRoot.listBusy) {
+                fingerprintTabRoot.refreshList();
+            }
         }
     }
 
@@ -437,6 +466,7 @@ SettingsTab {
             fingerprintTabRoot.probeSeq = fingerprintTabRoot.probeSeq + 1;
             fingerprintTabRoot.listSeq = fingerprintTabRoot.listSeq + 1;
             fingerprintTabRoot.probeDone = true;
+            fingerprintTabRoot.probeBusy = false;
             fingerprintTabRoot.hardwareAvailable = false;
             fingerprintTabRoot.deviceName = "";
             fingerprintTabRoot.enrolledFingers = [];
@@ -466,8 +496,9 @@ SettingsTab {
         if (fingerprintTabRoot.active) refreshHardware();
     }
 
-    // 1. Sensor status
+    // 1. Sensor status (hidden while the fprintd install card already explains the state)
     SettingsBlob {
+        visible: !(fingerprintTabRoot.probeDone && !fingerprintTabRoot.fprintdInstalled)
         SettingsRow {
             rootObj: fingerprintTabRoot.effectiveRootObj
             searchable: false
@@ -476,24 +507,6 @@ SettingsTab {
             description: fingerprintTabRoot.sensorDescription
             wrapText: true
 
-            titleBadge: Component {
-                Rectangle {
-                    implicitWidth: sensorBadgeText.implicitWidth + fingerprintTabRoot.s(14)
-                    implicitHeight: fingerprintTabRoot.s(18)
-                    radius: fingerprintTabRoot.s(9)
-                    color: Qt.alpha(fingerprintTabRoot.sensorStatusColor, 0.16)
-
-                    Text {
-                        id: sensorBadgeText
-                        anchors.centerIn: parent
-                        text: fingerprintTabRoot.sensorStatusText
-                        font.family: ThemeBackend.fontFamily
-                        font.pixelSize: fingerprintTabRoot.s(10)
-                        font.weight: Font.Medium
-                        color: fingerprintTabRoot.sensorStatusColor
-                    }
-                }
-            }
         }
     }
 
@@ -546,11 +559,15 @@ SettingsTab {
             searchable: false
             icon: "󰌾"
             title: fingerprintTabRoot.tr("guide.fingerprint.master.title", "Fingerprint authentication")
-            description: fingerprintTabRoot.tr("guide.fingerprint.master.desc", "Allow unlocking the screen and authenticating with fingerprint")
+            description: fingerprintTabRoot.canShellSettings
+                ? fingerprintTabRoot.tr("guide.fingerprint.master.desc", "Allow unlocking the screen and authenticating with fingerprint")
+                : fingerprintTabRoot.tr("guide.fingerprint.master.permission_required_desc", "Allow the shell-settings permission to change fingerprint login.")
 
             Toggle {
                 id: fingerprintToggle
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                enabled: fingerprintTabRoot.canShellSettings
+                opacity: enabled ? 1.0 : 0.5
                 checked: fingerprintTabRoot.currentFingerprintEnabled
                 accentColor: ThemeBackend.mauve
                 baseColor: ThemeBackend.surface1
@@ -576,7 +593,7 @@ SettingsTab {
         icon: "󰈷"
         title: fingerprintTabRoot.tr("guide.fingerprint.objects_header.title", "Registered fingerprints")
         description: fingerprintTabRoot.tr("guide.fingerprint.objects_header.desc", "Manage enrolled fingerprints and add new fingers")
-        expanded: fingerprintTabRoot.currentFingerprintEnabled
+        expanded: true
 
         ClickButton {
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter

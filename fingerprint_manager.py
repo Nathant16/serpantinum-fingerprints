@@ -205,35 +205,13 @@ def cmd_install(run_dir, open_terminal_script, terminal_prefix, close_prompt):
         proc = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            errors="replace"
+            stdout=log_file,
+            stderr=subprocess.STDOUT
         )
     except Exception as e:
         log_file.close()
         print(json.dumps({"type": "finished", "success": False, "error": str(e)}), flush=True)
         return 1
-
-    pump_done = threading.Event()
-
-    def pump_output():
-        try:
-            for line in proc.stdout:
-                log_file.write(line)
-                log_file.flush()
-        except Exception:
-            pass
-        finally:
-            try:
-                log_file.flush()
-            except Exception:
-                pass
-            pump_done.set()
-
-    pump_thread = threading.Thread(target=pump_output, daemon=True)
-    pump_thread.start()
 
     bash_path = shutil.which("bash") or "/bin/bash"
     terminal_opened = False
@@ -280,12 +258,11 @@ def cmd_install(run_dir, open_terminal_script, terminal_prefix, close_prompt):
         time.sleep(0.05)
 
     rc = proc.returncode
-    pump_thread.join(timeout=2.0)
-    if pump_done.is_set():
-        try:
-            log_file.close()
-        except Exception:
-            pass
+    try:
+        log_file.flush()
+        log_file.close()
+    except Exception:
+        pass
 
     if not terminal_opened and not auth_seen and rc not in (126, 127):
         try:
@@ -338,30 +315,41 @@ def cmd_delete(finger):
 def cmd_enroll(finger):
     if finger not in VALID_FINGERS:
         print(json.dumps({"type": "failed", "status": "invalid_finger", "message": f"Invalid finger '{finger}'"}), flush=True)
-        return
+        return 1
 
     user = get_current_user()
     info = get_device_info()
     if not info["available"]:
         print(json.dumps({"type": "failed", "status": "no_device", "message": "No fingerprint device found"}), flush=True)
-        return
+        return 1
 
     total_stages = int(info.get("stages") or 10)
     current_stage = 0
     start_time = time.time()
     calibration_skipped = False
     dev_path = info.get("dev_path", "/net/reactivated/Fprint/Device/0")
+    failure_status = None
 
-    print(json.dumps({
+    def emit(obj):
+        print(json.dumps(obj), flush=True)
+
+    def emit_failed(status, message):
+        nonlocal failure_status
+        if failure_status is not None:
+            return
+        failure_status = status
+        emit({"type": "failed", "status": status, "message": message})
+
+    emit({
         "type": "started",
         "stage": 0,
         "total": total_stages,
         "percent": 0,
         "finger": finger,
         "scan_type": info["scan_type"],
-        "status": "ready",
-        "message": "Place your finger on the sensor"
-    }), flush=True)
+        "status": "starting",
+        "message": "Starting scanner..."
+    })
 
     proc = None
 
@@ -385,20 +373,39 @@ def cmd_enroll(finger):
         except Exception:
             pass
 
-    # fprintd reports the device as waiting for a finger only after polkit
-    # authorization has succeeded.  Use that moment to distinguish the driver's
-    # instant calibration scan from a real finger press, even when the polkit
-    # password dialog delayed enrollment by several seconds.
-    needed_state = {"needed_at": None, "supported": False}
+    # fprintd-enroll prints "Enrolling <finger> finger." only after polkit
+    # authorization has succeeded and just before EnrollStart.  Some drivers
+    # (Synaptics) never set the D-Bus finger-needed property during enroll, so
+    # use that line as the readiness anchor and the optional property probe as
+    # an earlier signal when the driver supports it.  Either way the timestamp
+    # lets us suppress the driver's instant baseline calibration scan without
+    # mistaking a delayed real finger press for it.
+    needed_state = {"needed_at": None}
+    enrolling_state = {"at": None}
     stop_probe = threading.Event()
+    ready_announced = threading.Event()
+
+    def announce_ready():
+        if ready_announced.is_set():
+            return
+        ready_announced.set()
+        emit({
+            "type": "ready",
+            "stage": 0,
+            "total": total_stages,
+            "percent": 0,
+            "status": "ready",
+            "message": "Place your finger on the sensor"
+        })
 
     def probe_finger_needed():
         while not stop_probe.is_set():
+            if ready_announced.is_set() and needed_state["needed_at"] is None:
+                return
             value = get_dbus_property(dev_path, "finger-needed")
-            if value is not None:
-                needed_state["supported"] = True
             if value is True:
                 needed_state["needed_at"] = time.time()
+                announce_ready()
                 return
             stop_probe.wait(0.1)
 
@@ -416,8 +423,16 @@ def cmd_enroll(finger):
             if os.getppid() != parent_pid:
                 os._exit(1)
 
+        enroll_cmd = ["fprintd-enroll", user, "-f", finger]
+        # fprintd-enroll uses GLib's g_print(), which fully buffers stdout when
+        # it is a pipe.  Line-buffer it through stdbuf so calibration, stage
+        # progress and completion arrive while enrollment is still running.
+        stdbuf_bin = shutil.which("stdbuf")
+        if stdbuf_bin:
+            enroll_cmd = [stdbuf_bin, "-oL", "-eL", *enroll_cmd]
+
         proc = subprocess.Popen(
-            ["fprintd-enroll", user, "-f", finger],
+            enroll_cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -429,141 +444,137 @@ def cmd_enroll(finger):
         needed_thread.start()
 
         completed = False
-        failure_status = None
         for raw_line in proc.stdout:
             line = raw_line.strip()
             if not line:
                 continue
 
-            if ("failed to claim device" in line or "PermissionDenied" in line or "Not Authorized" in line) and "No such device" not in line and "No devices available" not in line and failure_status is None:
-                failure_status = "permission_denied"
-                print(json.dumps({
-                    "type": "failed",
-                    "status": "permission_denied",
-                    "message": "Authentication was cancelled or permission was denied"
-                }), flush=True)
-            elif "No such device" in line or "No devices available" in line:
-                if failure_status is None:
-                    failure_status = "no_device"
-                    print(json.dumps({
-                        "type": "failed",
-                        "status": "no_device",
-                        "message": "No fingerprint device found"
-                    }), flush=True)
-            elif "enroll-stage-passed" in line:
-                # Suppress the Synaptics driver's baseline calibration result:
-                # it arrives right after the device starts waiting for a finger,
-                # often before the 50ms property probe has observed finger-needed.
-                ready_at = needed_state["needed_at"]
-                now = time.time()
-                if ready_at is not None:
+            if line.startswith("Enrolling ") and line.endswith(" finger."):
+                enrolling_state["at"] = time.time()
+                announce_ready()
+            elif "Enroll result:" in line:
+                result = line.split("Enroll result:", 1)[1].strip()
+                if result == "enroll-stage-passed":
+                    # Suppress the Synaptics driver's baseline calibration result:
+                    # it arrives right after EnrollStart, before a finger is placed.
+                    ready_at = needed_state["needed_at"] or enrolling_state["at"] or start_time
+                    now = time.time()
                     elapsed = now - ready_at
-                elif needed_state["supported"]:
-                    elapsed = 0.0
-                else:
-                    elapsed = now - start_time
-                if not calibration_skipped and elapsed < 0.6:
-                    calibration_skipped = True
-                    print(json.dumps({
-                        "type": "ready",
-                        "stage": 0,
-                        "total": total_stages,
-                        "percent": 0,
-                        "status": "ready",
-                        "message": "Place your finger on the sensor"
-                    }), flush=True)
-                    continue
+                    if not calibration_skipped and elapsed < 0.6:
+                        calibration_skipped = True
+                        announce_ready()
+                        continue
 
-                current_stage += 1
-                percent = min(100, int((current_stage / total_stages) * 100))
-                print(json.dumps({
-                    "type": "progress",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": percent,
-                    "status": "stage_passed",
-                    "message": "Stage passed. Lift finger and press again."
-                }), flush=True)
-            elif "enroll-retry-scan" in line:
-                percent = min(100, int((current_stage / total_stages) * 100))
-                print(json.dumps({
-                    "type": "progress",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": percent,
-                    "status": "retry_scan",
-                    "message": "Finger not recognized. Try again."
-                }), flush=True)
-            elif "enroll-swipe-too-short" in line:
-                percent = min(100, int((current_stage / total_stages) * 100))
-                print(json.dumps({
-                    "type": "progress",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": percent,
-                    "status": "swipe_too_short",
-                    "message": "Swipe too short. Try again."
-                }), flush=True)
-            elif "enroll-finger-not-centered" in line:
-                percent = min(100, int((current_stage / total_stages) * 100))
-                print(json.dumps({
-                    "type": "progress",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": percent,
-                    "status": "not_centered",
-                    "message": "Center your finger on the sensor."
-                }), flush=True)
-            elif "enroll-remove-and-retry" in line:
-                percent = min(100, int((current_stage / total_stages) * 100))
-                print(json.dumps({
-                    "type": "progress",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": percent,
-                    "status": "remove_retry",
-                    "message": "Remove finger and place it again."
-                }), flush=True)
-            elif "enroll-completed" in line:
-                completed = True
-                print(json.dumps({
-                    "type": "completed",
-                    "stage": total_stages,
-                    "total": total_stages,
-                    "percent": 100,
-                    "status": "completed",
-                    "message": "Fingerprint enrolled successfully!"
-                }), flush=True)
-            elif "enroll-failed" in line or "Enrollment failed" in line:
-                print(json.dumps({
-                    "type": "failed",
-                    "stage": current_stage,
-                    "total": total_stages,
-                    "percent": min(100, int((current_stage / total_stages) * 100)),
-                    "status": "failed",
-                    "message": "Enrollment failed."
-                }), flush=True)
-            elif "enroll-disconnected" in line:
-                print(json.dumps({
-                    "type": "failed",
-                    "status": "disconnected",
-                    "message": "Fingerprint reader disconnected."
-                }), flush=True)
+                    current_stage += 1
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "stage_passed",
+                        "message": "Stage passed. Lift finger and press it again."
+                    })
+                elif result == "enroll-retry-scan":
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "retry_scan",
+                        "message": "Finger not recognized. Try again."
+                    })
+                elif result == "enroll-swipe-too-short":
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "swipe_too_short",
+                        "message": "Swipe too short. Try again."
+                    })
+                elif result == "enroll-finger-not-centered":
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "not_centered",
+                        "message": "Center your finger on the sensor."
+                    })
+                elif result == "enroll-remove-and-retry":
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "remove_retry",
+                        "message": "Remove finger and place it again."
+                    })
+                elif result == "enroll-too-fast":
+                    percent = min(100, int((current_stage / total_stages) * 100))
+                    emit({
+                        "type": "progress",
+                        "stage": current_stage,
+                        "total": total_stages,
+                        "percent": percent,
+                        "status": "too_fast",
+                        "message": "Too fast. Try again slower."
+                    })
+                elif result == "enroll-completed":
+                    completed = True
+                    emit({
+                        "type": "completed",
+                        "stage": total_stages,
+                        "total": total_stages,
+                        "percent": 100,
+                        "status": "completed",
+                        "message": "Fingerprint enrolled successfully!"
+                    })
+                elif result == "enroll-failed":
+                    emit_failed("failed", "Enrollment failed.")
+                elif result == "enroll-duplicate":
+                    emit_failed("duplicate", "Fingerprint is already enrolled.")
+                elif result == "enroll-data-full":
+                    emit_failed("data_full", "Fingerprint storage is full.")
+                elif result == "enroll-disconnected":
+                    emit_failed("disconnected", "Fingerprint reader was disconnected.")
+                elif result == "enroll-unknown-error":
+                    emit_failed("unknown_error", "Enrollment failed due to an unknown error.")
+                else:
+                    emit_failed("unknown_result", f"Enrollment failed: {result}")
+            elif "PermissionDenied" in line or "Not Authorized" in line or ("failed to claim device" in line and "No such device" not in line and "No devices available" not in line):
+                emit_failed("permission_denied", "Authentication was cancelled or permission was denied")
+            elif "No such device" in line or "No devices available" in line:
+                emit_failed("no_device", "No fingerprint device found")
+            elif "Impossible to enroll:" in line:
+                reason = line.split("Impossible to enroll:", 1)[1].strip()
+                low = reason.lower()
+                if "already" in low or "duplicate" in low or "exist" in low:
+                    emit_failed("duplicate", reason)
+                else:
+                    emit_failed("impossible", reason)
+            elif "EnrollStart failed:" in line:
+                emit_failed("start_failed", line.split("EnrollStart failed:", 1)[1].strip())
+            elif "Enrollment failed" in line:
+                emit_failed("failed", line)
 
         proc.wait()
         success = completed and failure_status is None and proc.returncode == 0
-        print(json.dumps({
+        if not success and failure_status is None and not completed:
+            emit_failed("failed", f"fprintd-enroll exited with code {proc.returncode}")
+        emit({
             "type": "finished",
             "success": success,
             "code": proc.returncode
-        }), flush=True)
+        })
 
     except Exception as e:
-        print(json.dumps({
-            "type": "failed",
-            "status": "exception",
-            "message": str(e)
-        }), flush=True)
+        emit_failed("exception", str(e))
     finally:
         stop_probe.set()
         stop_child()

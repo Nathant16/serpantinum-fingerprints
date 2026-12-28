@@ -8,14 +8,13 @@
       "header": {
         "title": "Fingerprints",
         "desc": "Manage biometric authentication and fingerprint reader",
-        "ready": "Sensor ready",
-        "not_found": "No sensor detected",
         "not_found_desc": "Biometric fingerprint reader was not found on this system",
         "checking": "Checking fingerprint sensor..."
       },
       "master": {
         "title": "Fingerprint authentication",
-        "desc": "Allow unlocking the screen and authenticating with fingerprint"
+        "desc": "Allow unlocking the screen and authenticating with fingerprint",
+        "permission_required_desc": "Allow the shell-settings permission to change fingerprint login."
       },
       "enrolled": {
         "add_button": "Add",
@@ -34,7 +33,16 @@
         "remove_retry": "Remove your finger and place it again",
         "success": "Fingerprint enrolled successfully!",
         "failed": "Failed to enroll fingerprint",
-        "permission_denied": "Authentication was cancelled or permission was denied"
+        "permission_denied": "Authentication was cancelled or permission was denied",
+        "duplicate": "This fingerprint is already enrolled",
+        "data_full": "Fingerprint storage is full",
+        "disconnected": "Fingerprint reader was disconnected",
+        "unknown_error": "Enrollment failed due to an unknown error",
+        "too_fast": "Too fast. Try again slower",
+        "start_failed": "Could not start enrollment: {error}",
+        "failed_detail": "Could not enroll fingerprint: {error}",
+        "choose_finger": "Choose a finger",
+        "starting": "Starting scanner..."
       },
       "fingers": {
         "right-thumb": "Right thumb",
@@ -62,11 +70,8 @@
     }
   },
   "header": {
-    "not_installed": "fprintd not installed",
-    "checking_short": "Checking...",
     "permission_required": "Permission required",
     "permission_required_desc": "Allow the exec permission to check the fingerprint reader and manage fingerprints.",
-    "error": "Sensor error",
     "error_desc": "Could not read the fingerprint sensor: {error}"
   },
   "install": {
