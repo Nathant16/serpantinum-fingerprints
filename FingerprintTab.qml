@@ -131,11 +131,6 @@ SettingsTab {
     property string enrollStatus: "ready"
     property string enrollMessage: ""
 
-    // Animated reaction properties for the fingerprint icon in modal
-    property real iconPulseScale: 1.0
-    property real iconShakeX: 0.0
-    property color iconCurrentColor: ThemeBackend.mauve
-
     readonly property string managerScript: (fingerprintTabRoot.plugin && fingerprintTabRoot.plugin.path)
         ? (fingerprintTabRoot.plugin.path + "/fingerprint_manager.py")
         : "fingerprint_manager.py"
@@ -272,9 +267,6 @@ SettingsTab {
         currentPercent = 0;
         enrollStatus = "ready";
         enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.place_finger", "Place your finger on the sensor");
-        iconPulseScale = 1.0;
-        iconShakeX = 0.0;
-        iconCurrentColor = ThemeBackend.mauve;
         isEnrolling = true;
         enrollProcess.command = ["python3", fingerprintTabRoot.managerScript, "enroll", selectedFingerName];
         enrollProcess.running = true;
@@ -309,7 +301,7 @@ SettingsTab {
             if (!ok || code !== 0) {
                 if (message === "" && err) message = String(err).trim();
                 let fallback = fingerprintTabRoot.tr("guide.fingerprint.enrolled.delete_failed_unknown", "Unknown error");
-                fingerprintTabRoot.deleteError = fingerprintTabRoot.tr("guide.fingerprint.enrolled.delete_failed", "Could not delete fingerprint: {error}").replace("{error}", message !== "" ? message : fallback);
+                fingerprintTabRoot.deleteError = message !== "" ? message : fallback;
             } else {
                 fingerprintTabRoot.deleteError = "";
             }
@@ -317,7 +309,7 @@ SettingsTab {
         });
         if (!started) {
             fingerprintTabRoot.deleteBusy = false;
-            fingerprintTabRoot.deleteError = fingerprintTabRoot.tr("guide.fingerprint.enrolled.delete_failed", "Could not delete fingerprint: {error}").replace("{error}", fingerprintTabRoot.tr("header.permission_required", "Permission required"));
+            fingerprintTabRoot.deleteError = fingerprintTabRoot.tr("header.permission_required", "Permission required");
         }
     }
 
@@ -328,35 +320,6 @@ SettingsTab {
             return true;
         }
         return false;
-    }
-
-    // Touch reaction animations
-    SequentialAnimation {
-        id: pulseAnim
-        running: false
-        NumberAnimation { target: fingerprintTabRoot; property: "iconPulseScale"; to: 1.32; duration: 140; easing.type: Easing.OutQuad }
-        NumberAnimation { target: fingerprintTabRoot; property: "iconPulseScale"; to: 1.0; duration: 220; easing.type: Easing.OutBack }
-    }
-
-    SequentialAnimation {
-        id: shakeAnim
-        running: false
-        NumberAnimation { target: fingerprintTabRoot; property: "iconShakeX"; to: -10; duration: 45 }
-        NumberAnimation { target: fingerprintTabRoot; property: "iconShakeX"; to: 10; duration: 55 }
-        NumberAnimation { target: fingerprintTabRoot; property: "iconShakeX"; to: -8; duration: 55 }
-        NumberAnimation { target: fingerprintTabRoot; property: "iconShakeX"; to: 8; duration: 55 }
-        NumberAnimation { target: fingerprintTabRoot; property: "iconShakeX"; to: 0; duration: 60 }
-    }
-
-    Timer {
-        id: colorResetTimer
-        interval: 650
-        repeat: false
-        onTriggered: {
-            if (fingerprintTabRoot.enrollStatus !== "completed") {
-                fingerprintTabRoot.iconCurrentColor = ThemeBackend.mauve;
-            }
-        }
     }
 
     Timer {
@@ -382,36 +345,20 @@ SettingsTab {
                         fingerprintTabRoot.currentPercent = 0;
                         fingerprintTabRoot.enrollStatus = "ready";
                         fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.place_finger", "Place your finger on the sensor");
-                        fingerprintTabRoot.iconCurrentColor = ThemeBackend.mauve;
                     } else if (msg.type === "progress") {
                         fingerprintTabRoot.currentStage = msg.stage || 0;
                         fingerprintTabRoot.currentPercent = msg.percent || 0;
                         fingerprintTabRoot.enrollStatus = msg.status || "stage_passed";
                         if (msg.status === "stage_passed") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.step_passed", "Lift finger and place it again");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.green;
-                            pulseAnim.restart();
-                            colorResetTimer.restart();
                         } else if (msg.status === "retry_scan") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.retry", "Could not read. Try again");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.peach;
-                            shakeAnim.restart();
-                            colorResetTimer.restart();
                         } else if (msg.status === "swipe_too_short") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.swipe_too_short", "Swipe too short. Try again slower");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.peach;
-                            shakeAnim.restart();
-                            colorResetTimer.restart();
                         } else if (msg.status === "not_centered") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.not_centered", "Center your finger on the sensor");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.peach;
-                            shakeAnim.restart();
-                            colorResetTimer.restart();
                         } else if (msg.status === "remove_retry") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.remove_retry", "Remove your finger and place it again");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.peach;
-                            shakeAnim.restart();
-                            colorResetTimer.restart();
                         } else if (msg.message) {
                             fingerprintTabRoot.enrollMessage = msg.message;
                         }
@@ -420,8 +367,6 @@ SettingsTab {
                         fingerprintTabRoot.currentPercent = 100;
                         fingerprintTabRoot.enrollStatus = "completed";
                         fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.success", "Fingerprint enrolled successfully!");
-                        fingerprintTabRoot.iconCurrentColor = ThemeBackend.green;
-                        pulseAnim.restart();
                         fingerprintTabRoot.refreshList();
                         autoCloseTimer.restart();
                     } else if (msg.type === "failed") {
@@ -433,16 +378,12 @@ SettingsTab {
                         } else {
                             fingerprintTabRoot.enrollMessage = msg.message || fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
                         }
-                        fingerprintTabRoot.iconCurrentColor = ThemeBackend.red;
-                        shakeAnim.restart();
                     } else if (msg.type === "finished") {
                         if (msg.success) {
                             fingerprintTabRoot.refreshList();
                         } else if (fingerprintTabRoot.enrollStatus !== "failed") {
                             fingerprintTabRoot.enrollStatus = "failed";
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
-                            fingerprintTabRoot.iconCurrentColor = ThemeBackend.red;
-                            shakeAnim.restart();
                         }
                     }
                 } catch(e) {}
@@ -454,7 +395,6 @@ SettingsTab {
             if (wasEnrolling && fingerprintTabRoot.enrollStatus === "ready") {
                 fingerprintTabRoot.enrollStatus = "failed";
                 fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.failed", "Failed to enroll fingerprint");
-                fingerprintTabRoot.iconCurrentColor = ThemeBackend.red;
             }
         }
     }
@@ -526,48 +466,15 @@ SettingsTab {
         if (fingerprintTabRoot.active) refreshHardware();
     }
 
-    Component {
-        id: fingerCardDelegate
-        SettingsRow {
-            id: fingerCard
-            required property var modelData
-            required property int index
-
-            Layout.fillWidth: true
-            searchable: false
-
-            title: fingerprintTabRoot.getFingerLabel(modelData)
-            showIcon: false
-
-            baseColor: ThemeBackend.glassActive
-                ? Qt.alpha(ThemeBackend.surface0, ThemeBackend.elementOpacity * 0.6)
-                : Qt.alpha(ThemeBackend.surface0, 0.4)
-            horizontalPadding: fingerprintTabRoot.s(12)
-            verticalPadding: fingerprintTabRoot.s(10)
-            spacing: fingerprintTabRoot.s(12)
-            innerSpacing: 0
-            bottomSpacing: 0
-
-            DeleteButton {
-                Layout.alignment: Qt.AlignVCenter
-                size: fingerprintTabRoot.s(28)
-                cornerRadius: fingerprintTabRoot.s(8)
-                iconFontSize: fingerprintTabRoot.s(14)
-                enabled: fingerprintTabRoot.canExec && !fingerprintTabRoot.deleteBusy
-                onClicked: {
-                    fingerprintTabRoot.deleteFinger(fingerCard.modelData);
-                }
-            }
-        }
-    }
-
     // 1. Sensor status
     SettingsBlob {
         SettingsRow {
+            rootObj: fingerprintTabRoot.effectiveRootObj
             searchable: false
             icon: "󰈷"
             title: fingerprintTabRoot.tr("guide.fingerprint.header.title", "Fingerprints")
             description: fingerprintTabRoot.sensorDescription
+            wrapText: true
 
             titleBadge: Component {
                 Rectangle {
@@ -594,6 +501,7 @@ SettingsTab {
     SettingsBlob {
         visible: fingerprintTabRoot.probeDone && !fingerprintTabRoot.fprintdInstalled
         SettingsRow {
+            rootObj: fingerprintTabRoot.effectiveRootObj
             searchable: false
             icon: "󰏗"
             title: fingerprintTabRoot.installBusy
@@ -608,6 +516,7 @@ SettingsTab {
                 let mgr = fingerprintTabRoot.packageManager !== "" ? fingerprintTabRoot.packageManager : "your package manager";
                 return desc.replace("{manager}", mgr);
             }
+            wrapText: true
 
             ClickButton {
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
@@ -621,8 +530,9 @@ SettingsTab {
                 iconFontSize: fingerprintTabRoot.s(14)
                 textFontSize: fingerprintTabRoot.s(12)
                 accentColor: ThemeBackend.mauve
-                textColor: ThemeBackend.crust
+                textColor: ThemeBackend.liquidGlass ? ThemeBackend.text : ThemeBackend.crust
                 enabled: fingerprintTabRoot.canExec && !fingerprintTabRoot.installBusy && fingerprintTabRoot.installSupported
+                opacity: enabled ? 1.0 : 0.5
                 onClicked: fingerprintTabRoot.startInstall()
             }
         }
@@ -632,6 +542,7 @@ SettingsTab {
     SettingsBlob {
         visible: fingerprintTabRoot.hardwareAvailable
         SettingsRow {
+            rootObj: fingerprintTabRoot.effectiveRootObj
             searchable: false
             icon: "󰌾"
             title: fingerprintTabRoot.tr("guide.fingerprint.master.title", "Fingerprint authentication")
@@ -655,153 +566,86 @@ SettingsTab {
         }
     }
 
-    // 3. Registered fingerprints
-    CollapsibleSection {
-        allowed: fingerprintTabRoot.hardwareAvailable
-        open: fingerprintTabRoot.currentFingerprintEnabled
-        row: objectsCard
+    // 4. Registered fingerprints
+    SettingsGroup {
+        id: registeredGroup
+        visible: fingerprintTabRoot.hardwareAvailable
+        rootObj: fingerprintTabRoot.effectiveRootObj
+        settingId: "fingerprint_registered"
+        searchKeywords: "fingerprint registered saved enrolled delete add scan biometric"
+        icon: "󰈷"
+        title: fingerprintTabRoot.tr("guide.fingerprint.objects_header.title", "Registered fingerprints")
+        description: fingerprintTabRoot.tr("guide.fingerprint.objects_header.desc", "Manage enrolled fingerprints and add new fingers")
+        expanded: fingerprintTabRoot.currentFingerprintEnabled
 
-        Rectangle {
-            id: objectsCard
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            implicitHeight: objectsBoxCol.implicitHeight + fingerprintTabRoot.s(24)
-            radius: ThemeBackend.borderRadius
-            color: gf1.active
-                ? "transparent"
-                : (ThemeBackend.glassActive
-                    ? Qt.alpha(ThemeBackend.surface0, ThemeBackend.elementOpacity * 0.7)
-                    : Qt.alpha(ThemeBackend.surface0, 0.4))
-            clip: true
-
-            GlassFill {
-                id: gf1
-                anchors.fill: parent
-                radius: parent.radius
-                tintColor: Qt.alpha(ThemeBackend.surface0, 0.4)
-                tintAmount: 0.25
-            }
-
-            ColumnLayout {
-                id: objectsBoxCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: fingerprintTabRoot.s(12)
-                spacing: fingerprintTabRoot.s(10)
-
-                // Section header
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: fingerprintTabRoot.s(12)
-
-                    IconButton {
-                        enabled: false
-                        size: fingerprintTabRoot.s(32)
-                        Layout.preferredWidth: fingerprintTabRoot.s(32)
-                        Layout.preferredHeight: fingerprintTabRoot.s(32)
-                        Layout.alignment: Qt.AlignVCenter
-                        cornerRadius: ThemeBackend.borderRadius
-                        buttonIcon: "󰈷"
-                        iconFontSize: fingerprintTabRoot.s(16)
-                        accentColor: ThemeBackend.surface0
-                        textColor: ThemeBackend.text
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.alignment: Qt.AlignVCenter
-                        spacing: fingerprintTabRoot.s(2)
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: fingerprintTabRoot.tr("guide.fingerprint.objects_header.title", "Registered Fingerprints")
-                            font.family: ThemeBackend.fontFamily
-                            font.pixelSize: fingerprintTabRoot.s(14)
-                            color: ThemeBackend.text
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: fingerprintTabRoot.tr("guide.fingerprint.objects_header.desc", "Manage enrolled fingerprints and add new fingers")
-                            font.family: ThemeBackend.fontFamily
-                            font.pixelSize: fingerprintTabRoot.s(11)
-                            color: ThemeBackend.subtext0
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    IconButton {
-                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                        size: fingerprintTabRoot.s(32)
-                        Layout.preferredWidth: fingerprintTabRoot.s(32)
-                        Layout.preferredHeight: fingerprintTabRoot.s(32)
-                        cornerRadius: fingerprintTabRoot.s(8)
-                        buttonIcon: "󰐕"
-                        iconFontSize: fingerprintTabRoot.s(14)
-                        accentColor: ThemeBackend.surface0
-                        textColor: isHoveredOrHighlighted ? ThemeBackend.text : ThemeBackend.overlay2
-                        enabled: fingerprintTabRoot.canExec
-                            && !fingerprintTabRoot.isEnrolling
-                            && fingerprintTabRoot.hardwareAvailable
-                            && fingerprintTabRoot.availableFingers.length > 0
-                        onClicked: {
-                            enrollPopup.openPopup();
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: fingerprintTabRoot.deleteError !== ""
-                    text: fingerprintTabRoot.deleteError
-                    font.family: ThemeBackend.fontFamily
-                    font.pixelSize: fingerprintTabRoot.s(11)
-                    color: ThemeBackend.red
-                    wrapMode: Text.WordWrap
-                }
-
-                // List of enrolled fingerprints
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: fingerprintTabRoot.s(8)
-                    visible: fingerprintTabRoot.enrolledFingers.length > 0
-
-                    Repeater {
-                        model: fingerprintTabRoot.enrolledFingers
-                        delegate: fingerCardDelegate
-                    }
-                }
-
-                // Empty state
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: fingerprintTabRoot.s(3)
-                    visible: fingerprintTabRoot.enrolledFingers.length === 0
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: fingerprintTabRoot.tr("guide.fingerprint.enrolled.empty_title", "No fingerprints saved")
-                        font.family: ThemeBackend.fontFamily
-                        font.pixelSize: fingerprintTabRoot.s(13)
-                        font.weight: Font.Medium
-                        color: ThemeBackend.text
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: fingerprintTabRoot.tr("guide.fingerprint.enrolled.empty_desc", "Use the + button above to enroll a finger and unlock without typing your password")
-                        font.family: ThemeBackend.fontFamily
-                        font.pixelSize: fingerprintTabRoot.s(11)
-                        color: ThemeBackend.subtext0
-                        wrapMode: Text.WordWrap
-                    }
-                }
+        ClickButton {
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            implicitHeight: fingerprintTabRoot.s(32)
+            horizontalPadding: fingerprintTabRoot.s(12)
+            buttonText: fingerprintTabRoot.tr("guide.fingerprint.enrolled.add_button", "Add")
+            buttonIcon: "󰐕"
+            iconFontSize: fingerprintTabRoot.s(14)
+            textFontSize: fingerprintTabRoot.s(12)
+            accentColor: ThemeBackend.mauve
+            textColor: ThemeBackend.liquidGlass ? ThemeBackend.text : ThemeBackend.crust
+            cornerRadius: ThemeBackend.borderRadius
+            enabled: fingerprintTabRoot.canExec
+                && !fingerprintTabRoot.isEnrolling
+                && fingerprintTabRoot.availableFingers.length > 0
+            opacity: enabled ? 1.0 : 0.5
+            onClicked: {
+                enrollPopup.openPopup();
             }
         }
+
+        subSettings: [
+            Repeater {
+                model: fingerprintTabRoot.enrolledFingers
+
+                delegate: SettingsRow {
+                    required property var modelData
+                    rootObj: fingerprintTabRoot.effectiveRootObj
+                    searchable: false
+                    baseColor: Qt.alpha(ThemeBackend.surface1, 0.35)
+                    icon: "󰈷"
+                    title: fingerprintTabRoot.getFingerLabel(modelData)
+                    description: fingerprintTabRoot.tr("guide.fingerprint.enrolled.item_desc", "Biometric unlock active")
+
+                    DeleteButton {
+                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        size: fingerprintTabRoot.s(28)
+                        cornerRadius: fingerprintTabRoot.s(8)
+                        iconFontSize: fingerprintTabRoot.s(14)
+                        enabled: fingerprintTabRoot.canExec && !fingerprintTabRoot.deleteBusy
+                        opacity: enabled ? 1.0 : 0.5
+                        onClicked: fingerprintTabRoot.deleteFinger(modelData)
+                    }
+                }
+            },
+
+            SettingsRow {
+                visible: fingerprintTabRoot.enrolledFingers.length === 0
+                rootObj: fingerprintTabRoot.effectiveRootObj
+                searchable: false
+                baseColor: Qt.alpha(ThemeBackend.surface1, 0.35)
+                showIcon: false
+                title: fingerprintTabRoot.tr("guide.fingerprint.enrolled.empty_title", "No fingerprints saved")
+                description: fingerprintTabRoot.tr("guide.fingerprint.enrolled.empty_desc", "Use the Add button above to enroll a finger and unlock without typing your password")
+                wrapText: true
+            },
+
+            SettingsRow {
+                visible: fingerprintTabRoot.deleteError !== ""
+                rootObj: fingerprintTabRoot.effectiveRootObj
+                searchable: false
+                baseColor: Qt.alpha(ThemeBackend.red, 0.10)
+                icon: "󰅙"
+                iconTextColor: ThemeBackend.red
+                title: fingerprintTabRoot.tr("guide.fingerprint.enrolled.delete_failed_title", "Could not delete fingerprint")
+                description: fingerprintTabRoot.deleteError
+                wrapText: true
+            }
+        ]
     }
 
     FingerprintEnrollPopup {

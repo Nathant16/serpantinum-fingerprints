@@ -112,16 +112,19 @@ package installation.
 
 - `FingerprintTab.qml` is the `SettingsTab` page. It adapts Selion-dots'
   `FingerprintTab.qml` to the plugin API (`SettingsTab`, `qs.reusables`), uses
-  Serpantinum's native `SettingsRow.titleBadge` for the status badge, and uses
-  `plugin.exec` for the short helper commands (status, list, delete). It checks
-  the `exec` permission before starting the streaming enrollment/install
-  processes, shows delete errors from the helper in the tab, and reports
-  `fprintd-list` failures instead of pretending a reader was found.
+  Serpantinum's native `SettingsRow.titleBadge`, `SettingsGroup` and
+  `SettingsRow` controls for the status badge and registered fingerprints list,
+  and uses `plugin.exec` for the short helper commands (status, list, delete).
+  It checks the `exec` permission before starting the streaming
+  enrollment/install processes, shows delete errors from the helper in the tab,
+  and reports `fprintd-list` failures instead of pretending a reader was found.
 - `Main.qml` is the plugin entry point (`PluginMain`). It owns the install
   process and reports `installStage` / `installErrorCode` to the tab so closing
   the tab does not cancel a running installation.
-- `FingerprintEnrollPopup.qml` is the enrolment modal (radial fingerprint fill,
-  stage progress, finger picker), built with `qs.reusables`' `GuideModal`.
+- `FingerprintEnrollPopup.qml` is the enrolment modal, built with
+  `qs.reusables`' `GuideModal` and native controls: centered in Settings, with a
+  compact icon tile, stage progress bar, finger picker and subtle press/color
+  transitions matching Serpantinum.
 - `fingerprint_manager.py` is the helper used by Selion-dots, extended with a
   `status` / `install` flow and JSON progress for `fprintd-enroll`. It reads the
   real stage count from the reader, suppresses the Synaptics baseline
@@ -131,15 +134,13 @@ package installation.
   the package manager output into the runtime log, opens the terminal once
   polkit authentication succeeds, and lets the terminal follow the log until
   the helper exits.
-- `CollapsibleSection.qml` is the small reveal animation used around the
-  registered fingerprints card.
 
 ## Credits and license
 
 - Plugin code: Copyright (C) 2026 Nathant.
 - Adapted from [Selion-dots](https://github.com/Nathant16/Selion-dots)
   (`FingerprintTab.qml`, `FingerprintEnrollPopup.qml`,
-  `fingerprint_manager.py`, `CollapsibleSection.qml`) and Serpantinum's
+  `fingerprint_manager.py`) and Serpantinum's
   reusable controls; Serpantinum is Copyright (C) 2026 Illia Miroshnichenko.
 
 Licensed under the **GNU Affero General Public License version 3 or later**

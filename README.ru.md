@@ -115,17 +115,19 @@ runtime-папке плагина (от имени пользователя), ч
 
 - `FingerprintTab.qml` — страница `SettingsTab`, адаптация `FingerprintTab.qml`
   из Selion-dots под API плагинов (`SettingsTab`, `qs.reusables`); для статуса
-  используется штатный `SettingsRow.titleBadge` Serpantinum. Короткие команды
-  помощника (status, list, delete) запускаются через `plugin.exec`; перед
+  используются штатные `SettingsRow.titleBadge`, `SettingsGroup` и `SettingsRow`
+  Serpantinum. Короткие команды помощника (status, list, delete) запускаются
+  через `plugin.exec`; перед
   потоковыми процессами записи/установки проверяется право `exec`. Вкладка
   показывает ошибку удаления из ответа помощника и сообщает об ошибке
   `fprintd-list` вместо ложного «сканер найден».
 - `Main.qml` — точка входа плагина (`PluginMain`). Управляет установкой и
   передаёт вкладке `installStage` / `installErrorCode`, поэтому закрытие
   вкладки не отменяет установку.
-- `FingerprintEnrollPopup.qml` — модальное окно записи (радиальная заливка
-  отпечатка, прогресс по шагам, выбор пальца), построенное на `GuideModal`
-  из `qs.reusables`.
+- `FingerprintEnrollPopup.qml` — модальное окно записи на `GuideModal` из
+  `qs.reusables` и штатных элементах: по центру окна Settings, компактная
+  плитка с иконкой, полоса прогресса по этапам, выбор пальца и сдержанные
+  анимации нажатия/цвета в стиле Serpantinum.
 - `fingerprint_manager.py` — помощник из Selion-dots, расширенный командами
   `status` / `install` и JSON-прогрессом `fprintd-enroll`. Берёт реальное число
   шагов у сканера, подавляет калибровочное сканирование Synaptics и завершает
@@ -135,15 +137,13 @@ runtime-папке плагина (от имени пользователя), ч
   Помощник сохраняет вывод пакетного менеджера в runtime-лог, открывает
   терминал после успешной аутентификации polkit и даёт терминалу следить за
   логом до завершения помощника.
-- `CollapsibleSection.qml` — небольшая анимация раскрытия карточки сохранённых
-  отпечатков.
 
 ## Лицензия
 
 - Код плагина: Copyright (C) 2026 Nathant.
 - Адаптировано из [Selion-dots](https://github.com/Nathant16/Selion-dots)
   (`FingerprintTab.qml`, `FingerprintEnrollPopup.qml`,
-  `fingerprint_manager.py`, `CollapsibleSection.qml`) и переиспользуемых
+  `fingerprint_manager.py`) и переиспользуемых
   компонентов Serpantinum; Serpantinum — Copyright (C) 2026 Illia Miroshnichenko.
 
 Лицензия: **GNU Affero General Public License version 3 or later**

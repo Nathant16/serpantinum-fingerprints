@@ -18,9 +18,11 @@
         "desc": "Allow unlocking the screen and authenticating with fingerprint"
       },
       "enrolled": {
+        "add_button": "Add",
         "empty_title": "No fingerprints saved",
-        "empty_desc": "Use the + button above to enroll a finger and unlock without typing your password",
-        "delete_failed": "Could not delete fingerprint: {error}",
+        "empty_desc": "Use the Add button above to enroll a finger and unlock without typing your password",
+        "item_desc": "Biometric unlock active",
+        "delete_failed_title": "Could not delete fingerprint",
         "delete_failed_unknown": "Unknown error"
       },
       "enroll": {
@@ -47,12 +49,12 @@
         "left-little-finger": "Left little finger"
       },
       "objects_header": {
-        "title": "Registered Fingerprints",
+        "title": "Registered fingerprints",
         "desc": "Manage enrolled fingerprints and add new fingers"
       },
       "modal": {
-        "title": "Enroll Fingerprint",
-        "start": "Start Scan",
+        "title": "Add fingerprint",
+        "start": "Start scan",
         "cancel": "Cancel",
         "done": "Done",
         "stage_info": "Stage %1 of %2 (%3%)"
