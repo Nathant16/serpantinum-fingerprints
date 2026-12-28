@@ -42,7 +42,8 @@
         "start_failed": "Could not start enrollment: {error}",
         "failed_detail": "Could not enroll fingerprint: {error}",
         "choose_finger": "Choose a finger",
-        "starting": "Starting scanner..."
+        "starting": "Starting scanner...",
+        "in_use": "Fingerprint reader is already in use by another program"
       },
       "fingers": {
         "right-thumb": "Right thumb",

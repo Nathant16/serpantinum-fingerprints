@@ -373,15 +373,12 @@ def cmd_enroll(finger):
         except Exception:
             pass
 
-    # fprintd-enroll prints "Enrolling <finger> finger." only after polkit
-    # authorization has succeeded and just before EnrollStart.  Some drivers
-    # (Synaptics) never set the D-Bus finger-needed property during enroll, so
-    # use that line as the readiness anchor and the optional property probe as
-    # an earlier signal when the driver supports it.  Either way the timestamp
-    # lets us suppress the driver's instant baseline calibration scan without
-    # mistaking a delayed real finger press for it.
+    # Wait until fprintd reports that the device actually needs a finger.  The
+    # "Enrolling ... finger." line is printed before polkit authorization, so it
+    # cannot be used for readiness.  If the first result arrives before the
+    # probe has seen finger-needed, skip it as the driver's baseline
+    # calibration scan rather than counting it as a real touch.
     needed_state = {"needed_at": None}
-    enrolling_state = {"at": None}
     stop_probe = threading.Event()
     ready_announced = threading.Event()
 
@@ -400,8 +397,6 @@ def cmd_enroll(finger):
 
     def probe_finger_needed():
         while not stop_probe.is_set():
-            if ready_announced.is_set() and needed_state["needed_at"] is None:
-                return
             value = get_dbus_property(dev_path, "finger-needed")
             if value is True:
                 needed_state["needed_at"] = time.time()
@@ -449,21 +444,18 @@ def cmd_enroll(finger):
             if not line:
                 continue
 
-            if line.startswith("Enrolling ") and line.endswith(" finger."):
-                enrolling_state["at"] = time.time()
-                announce_ready()
-            elif "Enroll result:" in line:
+            if "Enroll result:" in line:
                 result = line.split("Enroll result:", 1)[1].strip()
                 if result == "enroll-stage-passed":
                     # Suppress the Synaptics driver's baseline calibration result:
                     # it arrives right after EnrollStart, before a finger is placed.
-                    ready_at = needed_state["needed_at"] or enrolling_state["at"] or start_time
+                    ready_at = needed_state["needed_at"]
                     now = time.time()
-                    elapsed = now - ready_at
-                    if not calibration_skipped and elapsed < 0.6:
-                        calibration_skipped = True
-                        announce_ready()
-                        continue
+                    if not calibration_skipped:
+                        if ready_at is None or (now - ready_at) < 0.6:
+                            calibration_skipped = True
+                            announce_ready()
+                            continue
 
                     current_stage += 1
                     percent = min(100, int((current_stage / total_stages) * 100))
@@ -547,6 +539,8 @@ def cmd_enroll(finger):
                     emit_failed("unknown_error", "Enrollment failed due to an unknown error.")
                 else:
                     emit_failed("unknown_result", f"Enrollment failed: {result}")
+            elif "AlreadyInUse" in line or "already in use" in line.lower():
+                emit_failed("in_use", "Fingerprint reader is already in use by another program")
             elif "PermissionDenied" in line or "Not Authorized" in line or ("failed to claim device" in line and "No such device" not in line and "No devices available" not in line):
                 emit_failed("permission_denied", "Authentication was cancelled or permission was denied")
             elif "No such device" in line or "No devices available" in line:

@@ -160,7 +160,7 @@ SettingsTab {
         listBusy = false;
         probeSeq = probeSeq + 1;
         let seq = probeSeq;
-        probeDone = false;
+        if (sensorError === "") probeDone = false;
         probeBusy = true;
         let started = fingerprintTabRoot.plugin.exec(["python3", fingerprintTabRoot.managerScript, "status"], function(code, out, err) {
             if (seq !== fingerprintTabRoot.probeSeq) return;
@@ -383,6 +383,8 @@ SettingsTab {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.permission_denied", "Authentication was cancelled or permission was denied");
                         } else if (status === "no_device") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.header.not_found_desc", "Biometric fingerprint reader was not found on this system");
+                        } else if (status === "in_use") {
+                            fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.in_use", "Fingerprint reader is already in use by another program");
                         } else if (status === "duplicate") {
                             fingerprintTabRoot.enrollMessage = fingerprintTabRoot.tr("guide.fingerprint.enroll.duplicate", "This fingerprint is already enrolled");
                         } else if (status === "data_full") {
