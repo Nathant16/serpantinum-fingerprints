@@ -5,6 +5,11 @@ import qs.sdk
 PluginMain {
     id: root
 
+    readonly property bool canExec: {
+        let p = root.plugin;
+        return !!(p && p.permissions && p.permissions.granted && p.permissions.granted.indexOf("exec") !== -1);
+    }
+
     property bool installRunning: false
     property string installStage: ""
     property string installErrorCode: ""
@@ -12,7 +17,7 @@ PluginMain {
     signal installFinished(bool success)
 
     function startInstall(managerScript, runDir, openTerminalScript, termPrefix, closePrompt) {
-        if (root.installRunning) return;
+        if (!root.canExec || root.installRunning) return;
         root.installErrorCode = "";
         root.installStage = "auth";
         root.installRunning = true;

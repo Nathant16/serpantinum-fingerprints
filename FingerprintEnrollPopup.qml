@@ -5,18 +5,14 @@ import QtQuick.Effects
 import qs
 import qs.reusables
 
-Popup {
+GuideModal {
     id: enrollPopup
-    parent: Overlay.overlay
-    x: overlayWidth > 0 ? Math.max(0, Math.round((overlayWidth - width) / 2)) : 0
-    y: overlayHeight > 0 ? Math.max(0, Math.round((overlayHeight - height) / 2)) : 0
-    modal: true
-    dim: true
-    width: overlayWidth > 0 ? Math.min(overlayWidth - s(32), s(420)) : s(420)
-    padding: s(20)
 
-    readonly property real overlayWidth: Overlay.overlay ? Overlay.overlay.width : 0
-    readonly property real overlayHeight: Overlay.overlay ? Overlay.overlay.height : 0
+    title: t("guide.fingerprint.modal.title", "Enroll Fingerprint")
+    preferredWidth: s(420)
+    padding: s(20)
+    cornerRadius: ThemeBackend.clampedBorderRadius
+    contentSpacing: s(14)
 
     property var tab: null
     property var plugin: null
@@ -32,6 +28,7 @@ Popup {
     readonly property bool isCompleted: tab ? (tab.enrollStatus === "completed") : false
     readonly property bool canClose: !isEnrolling && !isCompleted
 
+    showCloseButton: canClose
     closePolicy: canClose ? (Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent) : Popup.NoAutoClose
 
     enter: Transition {
@@ -48,11 +45,6 @@ Popup {
         }
     }
 
-    Overlay.modal: Rectangle {
-        color: Qt.rgba(0, 0, 0, 0.45)
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-    }
-
     function openPopup() {
         if (!tab || tab.availableFingers.length === 0) return;
         tab.selectedFingerName = tab.availableFingers[0];
@@ -67,6 +59,10 @@ Popup {
     }
 
     onOpened: {
+        if (modalFingerDropdown && tab) {
+            let idx = tab.availableFingers.indexOf(tab.selectedFingerName);
+            modalFingerDropdown.currentIndex = idx >= 0 ? idx : 0;
+        }
         // Keep keyboard focus inside the modal so Escape closes it first.
         if (contentItem) contentItem.forceActiveFocus();
     }
@@ -80,76 +76,17 @@ Popup {
         }
     }
 
-    background: Rectangle {
-        radius: ThemeBackend.clampedBorderRadius
-        color: popupGlass.active
-            ? "transparent"
-            : (ThemeBackend.glassActive
-                ? Qt.alpha(ThemeBackend.base, ThemeBackend.elementOpacity)
-                : ThemeBackend.base)
-        border.color: Qt.alpha(ThemeBackend.surface1, 0.4)
-        border.width: 1
-
-        WallpaperBlur {
-            id: popupBlur
-            z: -1
-            anchors.fill: parent
-            radius: parent.radius
-            standalone: true
-            surfaceEnabled: ThemeBackend.glassActive
-        }
-
-        GlassFill {
-            id: popupGlass
-            anchors.fill: parent
-            radius: parent.radius
-            tintColor: ThemeBackend.base
-            tintAmount: 0.25
-        }
+    // Subtitle: only shown while enrolling to display finger name.
+    Text {
+        Layout.fillWidth: true
+        visible: tab && tab.isEnrolling
+        horizontalAlignment: Text.AlignHCenter
+        text: (tab && tab.isEnrolling) ? tab.getFingerLabel(tab.selectedFingerName) : ""
+        font.family: ThemeBackend.fontFamily
+        font.pixelSize: s(11)
+        color: ThemeBackend.subtext0
+        elide: Text.ElideRight
     }
-
-    contentItem: ColumnLayout {
-        spacing: s(14)
-
-        // Modal Header
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: s(8)
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: s(2)
-
-                Text {
-                    Layout.fillWidth: true
-                    text: t("guide.fingerprint.modal.title", "Enroll Fingerprint")
-                    font.family: ThemeBackend.fontFamily
-                    font.pixelSize: s(16)
-                    font.weight: Font.Bold
-                    color: ThemeBackend.text
-                    elide: Text.ElideRight
-                }
-
-                // Subtitle: only shown while enrolling to display finger name, removed "Select a finger..."
-                Text {
-                    Layout.fillWidth: true
-                    visible: tab && tab.isEnrolling
-                    text: (tab && tab.isEnrolling) ? tab.getFingerLabel(tab.selectedFingerName) : ""
-                    font.family: ThemeBackend.fontFamily
-                    font.pixelSize: s(11)
-                    color: ThemeBackend.subtext0
-                    elide: Text.ElideRight
-                }
-            }
-
-            CloseButton {
-                visible: enrollPopup.canClose
-                size: s(30)
-                cornerRadius: s(8)
-                iconFontSize: s(14)
-                onClicked: enrollPopup.close()
-            }
-        }
 
         // Central Fingerprint Icon with radial fill from center
         Item {
@@ -179,10 +116,7 @@ Popup {
                     : (ThemeBackend.glassActive
                         ? Qt.alpha(ThemeBackend.surface0, ThemeBackend.elementOpacity * 0.75)
                         : ThemeBackend.surface0)
-                border.color: Qt.alpha(tab ? tab.iconCurrentColor : ThemeBackend.mauve, 0.35)
-                border.width: 2
                 clip: true
-                Behavior on border.color { ColorAnimation { duration: 200 } }
 
                 GlassFill {
                     id: circleGlass
@@ -274,8 +208,6 @@ Popup {
                     height: width
                     radius: width / 2
                     color: ThemeBackend.green
-                    border.color: ThemeBackend.base
-                    border.width: 2
                     visible: tab && tab.enrollStatus === "completed"
                     scale: visible ? 1.0 : 0.0
                     opacity: visible ? 1.0 : 0.0
@@ -445,5 +377,4 @@ Popup {
                 }
             }
         }
-    }
 }

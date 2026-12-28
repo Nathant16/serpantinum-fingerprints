@@ -3,21 +3,14 @@
   "description": "Manage fingerprint authentication and enrolled fingers in a Settings tab: toggle fingerprint login, enroll new fingers with live scan progress and delete saved ones.",
   "tab_name": "Fingerprints",
   "tab_keywords": "fingerprint biometrics fprintd scanner enroll delete lockscreen unlock",
-  "checking": "Checking fingerprint sensor...",
   "guide": {
     "fingerprint": {
-      "refresh": "Refresh",
-      "cancel": "Cancel",
-      "enrolled_count": "fingerprints registered",
       "header": {
         "title": "Fingerprints",
         "desc": "Manage biometric authentication and fingerprint reader",
         "ready": "Sensor ready",
         "not_found": "No sensor detected",
         "not_found_desc": "Biometric fingerprint reader was not found on this system",
-        "touch_type": "Touch",
-        "swipe_type": "Swipe",
-        "stages_count": "Stages: {count}",
         "checking": "Checking fingerprint sensor..."
       },
       "master": {
@@ -25,38 +18,20 @@
         "desc": "Allow unlocking the screen and authenticating with fingerprint"
       },
       "enrolled": {
-        "title": "Saved fingerprints",
-        "desc": "List of fingers registered in the system",
         "empty_title": "No fingerprints saved",
-        "empty_desc": "Enroll a finger below to log in and unlock without typing your password",
-        "item_desc": "Biometric unlock active",
-        "delete_tooltip": "Delete fingerprint",
-        "delete_all": "Delete all",
-        "confirm_delete_title": "Delete fingerprint?",
-        "confirm_delete_desc": "Are you sure you want to delete this fingerprint?",
-        "deleted": "Fingerprint deleted successfully"
+        "empty_desc": "Use the + button above to enroll a finger and unlock without typing your password",
+        "delete_failed": "Could not delete fingerprint: {error}",
+        "delete_failed_unknown": "Unknown error"
       },
       "enroll": {
-        "title": "Add fingerprint",
-        "desc": "Select a finger and scan it on the sensor",
-        "select_finger": "Select finger",
-        "hand_left": "Left hand",
-        "hand_right": "Right hand",
-        "button_start": "Enroll",
-        "button_cancel": "Cancel",
-        "button_done": "Done",
-        "button_retry": "Try again",
-        "active_title": "Scanning: {finger}",
-        "step": "Step {current} of {total}",
-        "step_passed": "Lift finger and place it again",
         "place_finger": "Place your finger on the sensor",
+        "step_passed": "Lift finger and place it again",
         "retry": "Couldn't read. Try again",
         "swipe_too_short": "Swipe too short. Try again slower",
         "not_centered": "Center your finger on the sensor",
         "remove_retry": "Remove your finger and place it again",
         "success": "Fingerprint enrolled successfully!",
         "failed": "Failed to enroll fingerprint",
-        "already_enrolled": "Already enrolled",
         "permission_denied": "Authentication was cancelled or permission was denied"
       },
       "fingers": {
@@ -69,51 +44,28 @@
         "left-index-finger": "Left index finger",
         "left-middle-finger": "Left middle finger",
         "left-ring-finger": "Left ring finger",
-        "left-little-finger": "Left little finger",
-        "right_thumb": "Right thumb",
-        "right_index_finger": "Right index finger",
-        "right_middle_finger": "Right middle finger",
-        "right_ring_finger": "Right ring finger",
-        "right_little_finger": "Right little finger",
-        "left_thumb": "Left thumb",
-        "left_index_finger": "Left index finger",
-        "left_middle_finger": "Left middle finger",
-        "left_ring_finger": "Left ring finger",
-        "left_little_finger": "Left little finger"
-      },
-      "finger_short": {
-        "thumb": "Thumb",
-        "index-finger": "Index",
-        "middle-finger": "Middle",
-        "ring-finger": "Ring",
-        "little-finger": "Little"
-      },
-      "limits": {
-        "title": "Limit failed attempts",
-        "desc": "Temporarily disable sensor after 5 consecutive failed attempts",
-        "attempts_title": "Maximum fingerprint attempts",
-        "attempts_desc": "Number of failed scans before sensor is disabled until password unlock"
+        "left-little-finger": "Left little finger"
       },
       "objects_header": {
         "title": "Registered Fingerprints",
         "desc": "Manage enrolled fingerprints and add new fingers"
       },
-      "finger_registered": "Registered on %1",
-      "registered_desc": "Saved biometric fingerprint",
       "modal": {
         "title": "Enroll Fingerprint",
-        "select_desc": "Select a finger to register",
         "start": "Start Scan",
         "cancel": "Cancel",
         "done": "Done",
-        "all_enrolled": "All 10 fingers are already enrolled",
         "stage_info": "Stage %1 of %2 (%3%)"
       }
     }
   },
   "header": {
     "not_installed": "fprintd not installed",
-    "checking_short": "Checking..."
+    "checking_short": "Checking...",
+    "permission_required": "Permission required",
+    "permission_required_desc": "Allow the exec permission to check the fingerprint reader and manage fingerprints.",
+    "error": "Sensor error",
+    "error_desc": "Could not read the fingerprint sensor: {error}"
   },
   "install": {
     "title": "fprintd is not installed",

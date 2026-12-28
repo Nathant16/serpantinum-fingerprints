@@ -24,6 +24,17 @@ PACKAGE_MANAGERS = [
     ("emerge", "emerge", "emerge", "sys-auth/fprintd", ["--ask=n", "sys-auth/fprintd"]),
 ]
 
+TRUSTED_BIN_DIRS = ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/local/bin", "/usr/local/sbin")
+
+def find_trusted_binary(name):
+    if not name:
+        return ""
+    for directory in TRUSTED_BIN_DIRS:
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return ""
+
 def missing_tools():
     return [name for name in REQUIRED_TOOLS if shutil.which(name) is None]
 
@@ -31,7 +42,7 @@ def detect_package_manager():
     if os.path.exists("/etc/NIXOS"):
         return {"id": "nix", "label": "NixOS", "command": "", "args": [], "package": "fprintd", "supported": False}
     for exe, pm_id, label, package, args in PACKAGE_MANAGERS:
-        if shutil.which(exe):
+        if find_trusted_binary(exe):
             return {"id": pm_id, "label": label, "command": exe, "args": args, "package": package, "supported": True}
     return {"id": "unknown", "label": "", "command": "", "args": [], "package": "fprintd", "supported": False}
 
@@ -81,7 +92,7 @@ def get_device_info():
     user = get_current_user()
     missing = missing_tools()
     if missing:
-        return {"installed": False, "missing": missing, "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": "fprintd is not installed"}
+        return {"installed": False, "missing": missing, "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": ""}
     try:
         res = subprocess.run(
             ["fprintd-list", user],
@@ -90,16 +101,16 @@ def get_device_info():
             timeout=4,
             env=dict(os.environ, LC_ALL="C")
         )
-        out = res.stdout + res.stderr
-        if not out.strip() or "found 0 devices" in out or "No devices available" in out or ("failed to claim" in out and "Device not found" in out):
-            return {"installed": True, "missing": [], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": []}
+        out = (res.stdout or "") + (res.stderr or "")
+        dev_match = re.search(r"Device at (/net/reactivated/Fprint/Device/\d+)", out)
+        if not dev_match:
+            if "found 0 devices" in out or "No devices available" in out or "No such device" in out:
+                return {"installed": True, "missing": [], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": ""}
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            err = lines[-1] if lines else f"fprintd-list failed with code {res.returncode}"
+            return {"installed": True, "missing": [], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": err}
 
-        # Try to find device path
-        dev_path = "/net/reactivated/Fprint/Device/0"
-        m = re.search(r"Device at (/net/reactivated/Fprint/Device/\d+)", out)
-        if m:
-            dev_path = m.group(1)
-
+        dev_path = dev_match.group(1)
         name = get_dbus_property(dev_path, "name") or "Fingerprint Reader"
         scan_type = get_dbus_property(dev_path, "scan-type") or "press"
         stages = get_dbus_property(dev_path, "num-enroll-stages") or 10
@@ -123,10 +134,11 @@ def get_device_info():
             "dev_path": dev_path,
             "scan_type": scan_type,
             "stages": stages,
-            "fingers": fingers
+            "fingers": fingers,
+            "error": ""
         }
     except FileNotFoundError:
-        return {"installed": False, "missing": missing_tools() or ["fprintd"], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": "fprintd is not installed"}
+        return {"installed": False, "missing": missing_tools() or ["fprintd"], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": ""}
     except Exception as e:
         return {"installed": True, "missing": [], "available": False, "device": "", "scan_type": "", "stages": 0, "fingers": [], "error": str(e)}
 
@@ -140,6 +152,7 @@ def cmd_status():
         "scan_type": info["scan_type"],
         "stages": info["stages"],
         "missing": info.get("missing", []),
+        "error": info.get("error", ""),
         "package_manager": pm["id"],
         "package_manager_label": pm["label"],
         "package_name": pm["package"],
@@ -152,6 +165,7 @@ def cmd_list():
         "installed": info.get("installed", False),
         "available": info["available"],
         "device": info["device"],
+        "error": info.get("error", ""),
         "fingers": info["fingers"]
     }))
 
@@ -160,57 +174,127 @@ def cmd_install(run_dir, open_terminal_script, terminal_prefix, close_prompt):
     if not pm["supported"]:
         print(json.dumps({"type": "finished", "success": False, "error": "unsupported"}), flush=True)
         return 1
-
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    root_script = os.path.join(scripts_dir, "install_fprintd_root.sh")
-    watch_script = os.path.join(scripts_dir, "install_fprintd_watch.sh")
-    if not os.path.isfile(root_script) or not os.path.isfile(watch_script):
-        print(json.dumps({"type": "finished", "success": False, "error": "helper scripts are missing"}), flush=True)
-        return 1
     if not os.path.isfile(open_terminal_script):
         print(json.dumps({"type": "finished", "success": False, "error": "terminal launcher is missing"}), flush=True)
         return 1
 
     os.makedirs(run_dir, exist_ok=True)
     log_path = os.path.join(run_dir, "fprintd-install.log")
-    started_path = os.path.join(run_dir, "fprintd-install.started")
-    done_path = os.path.join(run_dir, "fprintd-install.done")
-    for path in (log_path, started_path, done_path):
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
-
-    bash_path = shutil.which("bash") or "/bin/bash"
-    command = ["pkexec", bash_path, root_script, log_path, started_path, done_path, pm["command"], *pm["args"]]
-
-    print(json.dumps({"type": "auth"}), flush=True)
     try:
-        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.remove(log_path)
+    except FileNotFoundError:
+        pass
+
+    pm_bin = find_trusted_binary(pm["command"])
+    pkexec_bin = find_trusted_binary("pkexec")
+    if not pm_bin or not pkexec_bin:
+        print(json.dumps({"type": "finished", "success": False, "error": "package manager or pkexec was not found"}), flush=True)
+        return 1
+    command = [pkexec_bin, pm_bin, *pm["args"]]
+    print(json.dumps({"type": "auth"}), flush=True)
+
+    try:
+        log_file = open(log_path, "w", encoding="utf-8", errors="replace")
     except Exception as e:
         print(json.dumps({"type": "finished", "success": False, "error": str(e)}), flush=True)
         return 1
 
-    terminal_opened = False
-    while proc.poll() is None:
-        if not terminal_opened and os.path.exists(started_path):
-            terminal_cmd = ["bash", open_terminal_script, terminal_prefix, close_prompt, bash_path, watch_script, log_path, done_path]
-            try:
-                subprocess.Popen(terminal_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            except Exception:
-                pass
-            terminal_opened = True
-            print(json.dumps({"type": "installing"}), flush=True)
-        time.sleep(0.1)
+    try:
+        # pkexec is given only the package manager and its fixed arguments.
+        # The helper itself runs as the user and only writes the log file.
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            errors="replace"
+        )
+    except Exception as e:
+        log_file.close()
+        print(json.dumps({"type": "finished", "success": False, "error": str(e)}), flush=True)
+        return 1
 
-    rc = proc.returncode
-    if not terminal_opened and os.path.exists(started_path):
-        terminal_cmd = ["bash", open_terminal_script, terminal_prefix, close_prompt, bash_path, watch_script, log_path, done_path]
+    pump_done = threading.Event()
+
+    def pump_output():
         try:
-            subprocess.Popen(terminal_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            for line in proc.stdout:
+                log_file.write(line)
+                log_file.flush()
         except Exception:
             pass
-        terminal_opened = True
+        finally:
+            try:
+                log_file.flush()
+            except Exception:
+                pass
+            pump_done.set()
+
+    pump_thread = threading.Thread(target=pump_output, daemon=True)
+    pump_thread.start()
+
+    bash_path = shutil.which("bash") or "/bin/bash"
+    terminal_opened = False
+    auth_seen = False
+
+    def spawn_terminal():
+        nonlocal terminal_opened
+        if terminal_opened:
+            return
+        manager_pid = str(os.getpid())
+        tail_script = (
+            'tail -n +1 -f "$2" 2>/dev/null & tp=$!; '
+            'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; '
+            'sleep 0.2; kill $tp 2>/dev/null; wait $tp 2>/dev/null'
+        )
+        terminal_cmd = [
+            "bash", open_terminal_script, terminal_prefix, close_prompt,
+            bash_path, "-c", tail_script, "_", manager_pid, log_path
+        ]
+        try:
+            subprocess.Popen(
+                terminal_cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True
+            )
+            terminal_opened = True
+            print(json.dumps({"type": "installing"}), flush=True)
+        except Exception:
+            terminal_opened = False
+
+    while proc.poll() is None:
+        if not auth_seen:
+            # pkexec replaces itself with the package manager after polkit
+            # authentication succeeds; until then its comm is still "pkexec".
+            try:
+                comm = open(f"/proc/{proc.pid}/comm", "r").read().strip()
+            except Exception:
+                comm = ""
+            if comm and comm != "pkexec":
+                auth_seen = True
+                spawn_terminal()
+        time.sleep(0.05)
+
+    rc = proc.returncode
+    pump_thread.join(timeout=2.0)
+    if pump_done.is_set():
+        try:
+            log_file.close()
+        except Exception:
+            pass
+
+    if not terminal_opened and not auth_seen and rc not in (126, 127):
+        try:
+            content = open(log_path, "r", encoding="utf-8", errors="replace").read()
+        except Exception:
+            content = ""
+        if content.strip() and "Error executing command as another user" not in content and "Request dismissed" not in content and "Not authorized" not in content:
+            auth_seen = True
+            spawn_terminal()
 
     if rc == 0:
         print(json.dumps({"type": "finished", "success": True}), flush=True)
@@ -229,17 +313,27 @@ def cmd_delete(finger):
         else:
             if finger not in VALID_FINGERS:
                 print(json.dumps({"success": False, "error": f"Invalid finger '{finger}'"}))
-                return
+                return 1
             cmd = ["fprintd-delete", user, "-f", finger]
 
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10, env=dict(os.environ, LC_ALL="C"))
+        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
         if res.returncode == 0:
             print(json.dumps({"success": True}))
-        else:
-            err = (res.stderr or res.stdout).strip()
-            print(json.dumps({"success": False, "error": err}))
+            return 0
+        raw_err = (res.stderr or res.stdout or "").strip()
+        err_lines = [line.strip() for line in raw_err.splitlines() if line.strip()]
+        err = ""
+        for line in reversed(err_lines):
+            if any(tok in line for tok in ("Error", "Failed", "PermissionDenied", "Not Authorized", "failed", "error")):
+                err = line
+                break
+        if err == "":
+            err = err_lines[-1] if err_lines else f"fprintd-delete failed with code {res.returncode}"
+        print(json.dumps({"success": False, "error": err}))
+        return 1
     except Exception as e:
         print(json.dumps({"success": False, "error": str(e)}))
+        return 1
 
 def cmd_enroll(finger):
     if finger not in VALID_FINGERS:
@@ -492,7 +586,7 @@ def main():
         sys.exit(cmd_install(run_dir, open_terminal_script, terminal_prefix, close_prompt))
     elif cmd == "delete":
         finger = sys.argv[2] if len(sys.argv) > 2 else "all"
-        cmd_delete(finger)
+        sys.exit(cmd_delete(finger))
     elif cmd == "enroll":
         if len(sys.argv) < 3:
             print(json.dumps({"type": "failed", "status": "missing_arg", "message": "Specify finger to enroll"}))

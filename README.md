@@ -98,34 +98,39 @@ serpantinum settings open plugins nathant.fingerprints/fingerprints
 
 - `exec` **Run any program with your user rights** — runs the bundled
   `fingerprint_manager.py` helper, which calls `fprintd-list`,
-  `fprintd-enroll`, `fprintd-delete`, `busctl`, and (for installation) `pkexec`
-  with the bundled root install script and the detected package manager.
+  `fprintd-enroll`, `fprintd-delete`, `busctl`, and (only when you press
+  **Install fprintd**) `pkexec` with the detected package manager and its fixed
+  install arguments. The package manager is the only program run as root.
 - `shell-settings` **Read and change the global shell settings** — reads and
   writes `lockscreen.fingerprintEnabled` when the master switch is toggled.
 
-No network requests are made. The install flow writes temporary log and marker
-files in the plugin runtime directory so the terminal can follow the package
-installation.
+No network requests are made. The install flow writes a temporary log file in
+the plugin runtime directory (as your user) so the terminal can follow the
+package installation.
 
 ## How it works
 
 - `FingerprintTab.qml` is the `SettingsTab` page. It adapts Selion-dots'
-  `FingerprintTab.qml` to the plugin API (`SettingsTab`, `qs.reusables`) and
-  uses Serpantinum's native `SettingsRow.titleBadge` for the status badge.
+  `FingerprintTab.qml` to the plugin API (`SettingsTab`, `qs.reusables`), uses
+  Serpantinum's native `SettingsRow.titleBadge` for the status badge, and uses
+  `plugin.exec` for the short helper commands (status, list, delete). It checks
+  the `exec` permission before starting the streaming enrollment/install
+  processes, shows delete errors from the helper in the tab, and reports
+  `fprintd-list` failures instead of pretending a reader was found.
 - `Main.qml` is the plugin entry point (`PluginMain`). It owns the install
   process and reports `installStage` / `installErrorCode` to the tab so closing
   the tab does not cancel a running installation.
 - `FingerprintEnrollPopup.qml` is the enrolment modal (radial fingerprint fill,
-  stage progress, finger picker), adapted the same way.
+  stage progress, finger picker), built with `qs.reusables`' `GuideModal`.
 - `fingerprint_manager.py` is the helper used by Selion-dots, extended with a
   `status` / `install` flow and JSON progress for `fprintd-enroll`. It reads the
   real stage count from the reader, suppresses the Synaptics baseline
   calibration scan, and terminates `fprintd-enroll` when cancelled.
-- `install_fprintd_root.sh` runs through `pkexec`: it logs the package
-  installation and writes markers so the plugin knows when to open the
-  terminal and when installation has finished.
-- `install_fprintd_watch.sh` runs inside the terminal and follows the install
-  log until installation finishes.
+- Installation runs `pkexec <package-manager> <fixed arguments>` directly (no
+  root helper script and no root writes into user folders). The helper captures
+  the package manager output into the runtime log, opens the terminal once
+  polkit authentication succeeds, and lets the terminal follow the log until
+  the helper exits.
 - `CollapsibleSection.qml` is the small reveal animation used around the
   registered fingerprints card.
 
